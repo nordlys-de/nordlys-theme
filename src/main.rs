@@ -11,7 +11,7 @@
 //! writes everything again whenever nordlys.toml's colours change. GTK 3
 //! and GTK 4 apps that are open follow; others on their next start.
 
-use nordlys_config::{Config, Mode, Palette};
+use nordlys_config::{Config, Mode, Palette, ThemeSchedule};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 
@@ -98,9 +98,7 @@ fn main() -> ExitCode {
 fn apply(args: &Args, cfg: &Config) -> bool {
     let p: Palette = cfg.palette();
     // The other mode with the same accent, for apps that switch live.
-    let mut flipped = cfg.clone();
-    flipped.theme.mode = if p.dark { Mode::Light } else { Mode::Dark };
-    let other = flipped.palette();
+    let other = cfg.palette_for(if p.dark { Mode::Light } else { Mode::Dark });
     let themes = if args.default_out {
         data_home().join("themes")
     } else {
@@ -157,13 +155,36 @@ fn apply(args: &Args, cfg: &Config) -> bool {
 
     if args.default_out {
         desktop_settings(&p, adw_gtk3.is_some(), args.dry_run, args.quiet);
+        if !args.dry_run {
+            reload_live_apps();
+        }
     }
     !failed
 }
 
-/// Check nordlys.toml every second and apply it again when the palette
-/// changes. Ends with the session: when its Wayland socket goes away.
-fn watch(args: &Args, cfg: Config) {
+/// Signal running apps that support live colour reload without a restart.
+fn reload_live_apps() {
+    if !have("pkill") {
+        return;
+    }
+    for (sig, proc_name) in [
+        ("-USR1", "kitty"),
+        ("-USR1", "hx"),
+        ("-USR2", "btop"),
+        ("-USR2", "ghostty"),
+    ] {
+        let _ = Command::new("pkill")
+            .args([sig, "-x", proc_name])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+}
+
+/// Check nordlys.toml every second (and the clock when auto-switching is on)
+/// and apply again when the palette changes. Ends with the session: when its
+/// Wayland socket goes away.
+fn watch(args: &Args, mut cfg: Config) {
     let modified = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
     let socket = wayland_socket();
     let mut seen = modified(&args.config);
@@ -174,15 +195,18 @@ fn watch(args: &Args, cfg: Config) {
             return;
         }
         let now = modified(&args.config);
-        if now == seen {
+        if now != seen {
+            seen = now;
+            // A file half-saved by an editor fails to parse; the next save
+            // brings it back.
+            if let Ok(loaded) = Config::load(&args.config) {
+                cfg = loaded;
+            } else {
+                continue;
+            }
+        } else if cfg.theme.schedule == ThemeSchedule::Manual {
             continue;
         }
-        seen = now;
-        // A file half-saved by an editor fails to parse; the next save
-        // brings it back.
-        let Ok(cfg) = Config::load(&args.config) else {
-            continue;
-        };
         let next = cfg.palette();
         if next != palette {
             apply(args, &cfg);

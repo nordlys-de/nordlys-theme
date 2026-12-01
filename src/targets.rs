@@ -134,6 +134,7 @@ pub fn all(p: &Palette, ctx: &Ctx) -> Vec<Target> {
     };
     let mut v = vec![
         marked("gtk-4.0/gtk.css", gtk4_css(p, dark, light)),
+        marked("gtk-4.0/settings.ini", gtk3_settings(p, gtk3_name(p.dark))),
         marked("gtk-3.0/gtk.css", gtk3_user_css()),
         marked("gtk-3.0/settings.ini", gtk3_settings(p, gtk3_name(p.dark))),
         owned("qt6ct/colors/nordlys.conf", qt_scheme(p)),

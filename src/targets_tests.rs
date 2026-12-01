@@ -35,6 +35,7 @@ fn every_app_gets_its_files() {
         of(Kind::Marked),
         [
             "gtk-4.0/gtk.css",
+            "gtk-4.0/settings.ini",
             "gtk-3.0/gtk.css",
             "gtk-3.0/settings.ini",
             "qt6ct/qt6ct.conf",
